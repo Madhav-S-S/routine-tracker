@@ -827,10 +827,11 @@ function applyRemoteGoogleTaskUpdate(userId, account, localTask, remote, changed
       completionId = null;
     }
 
-    // Google marks tasks hidden after the user clears completed tasks.
-    // Keep the local completion, but retire that hidden remote ID so the
-    // history publisher can create a visible completed copy for Calendar.
-    const nextMappedStatus = remoteState === 'hidden' ? 'deleted' : 'completed';
+    // Google can hide completed Tasks after the user clears completed items.
+    // Hidden is not deleted: the remote task still represents this completion.
+    // Keep its mapping so history sync does not create a replacement task,
+    // which can show up as a duplicate in Google Calendar.
+    const nextMappedStatus = 'completed';
     db.prepare("UPDATE google_tasks SET status=?,completion_id=COALESCE(?,completion_id),due_date=?,remote_updated_at=COALESCE(?,remote_updated_at),updated_at=? WHERE account_key=? AND task_id=?")
       .run(nextMappedStatus, completionId, remoteDueDate, remoteUpdatedAt, nowIso(), account.account_key, localTask.task_id);
     return;
@@ -1210,13 +1211,34 @@ async function syncRoutineCompletionHistory(userId, account, tasks, selectedIds,
   for (const completion of batch) {
     const historySlotKey = `history:${completion.id}`;
     const dueDate = routineDateOnly(completion.completed_at);
-    const mapped = db.prepare(`SELECT * FROM google_tasks
+    let mapped = db.prepare(`SELECT * FROM google_tasks
       WHERE account_key=? AND routine_id=? AND (completion_id=? OR slot_key=?)
       ORDER BY CASE WHEN completion_id=? THEN 0 ELSE 1 END LIMIT 1`)
       .get(account.account_key, completion.routine_id, completion.id, historySlotKey, completion.id);
 
-    // Reuse a mapped task whenever it still exists. A deleted/hidden Google
-    // task gets a fresh ID, but the same local completion remains untouched.
+    // Older task mappings may predate completion_id. Reattach a completed
+    // task for the same routine/date instead of publishing another copy.
+    if (!mapped) {
+      const legacyCandidates = db.prepare(`SELECT * FROM google_tasks
+        WHERE account_key=? AND routine_id=? AND status='completed'
+          AND completion_id IS NULL AND due_date=?`)
+        .all(account.account_key, completion.routine_id, dueDate);
+      if (legacyCandidates.length === 1) {
+        mapped = legacyCandidates[0];
+      } else if (legacyCandidates.length > 1) {
+        const completionTime = Date.parse(completion.completed_at) || 0;
+        const nearest = legacyCandidates
+          .map((row) => ({
+            row,
+            gap: Math.abs((Date.parse(row.updated_at) || 0) - completionTime)
+          }))
+          .sort((a, b) => a.gap - b.gap)[0];
+        if (nearest && nearest.gap <= 24 * 60 * 60 * 1000) mapped = nearest.row;
+      }
+    }
+
+    // Retain the original slot identity when it is known. This keeps the
+    // same remote Task attached to the same local completion across edits.
     const slotKey = mapped?.slot_key || historySlotKey;
     const marker = routineTaskMarker(completion.routine_id, slotKey);
     const requestBody = {
@@ -1229,12 +1251,20 @@ async function syncRoutineCompletionHistory(userId, account, tasks, selectedIds,
 
     let taskId = mapped && mapped.status !== 'deleted' ? mapped.task_id : null;
     let remoteTask = null;
-    if (!taskId && !mapped) {
+    if (!taskId) {
       const remoteTasks = await getRemoteTaskSnapshot();
-      remoteTask = remoteTasks.find((task) =>
-        task.id && !task.deleted && !task.hidden && task.status !== 'deleted' &&
-        String(task.notes || '').includes(marker)
-      ) || null;
+      // A prior request may have created the task remotely even if its
+      // response was lost. Check the mapped ID first, then the stable marker.
+      // Hidden completed tasks are still valid remote records; reusing them
+      // avoids creating another Calendar entry for the same completion.
+      remoteTask = (mapped?.task_id
+        ? remoteTasks.find((task) =>
+            task.id === mapped.task_id && !task.deleted && task.status !== 'deleted'
+          )
+        : null) || remoteTasks.find((task) =>
+          task.id && !task.deleted && task.status !== 'deleted' &&
+          String(task.notes || '').includes(marker)
+        ) || null;
       taskId = remoteTask?.id || null;
     }
 
@@ -1242,11 +1272,12 @@ async function syncRoutineCompletionHistory(userId, account, tasks, selectedIds,
       let status = 'completed';
       let remoteUpdatedAt = null;
       if (taskId) {
-        const needsRepair = mapped
-          ? mapped.status !== 'completed' || mapped.due_date !== dueDate
-          : !remoteTask ||
-            (remoteTask.status !== 'completed' && !remoteTask.completed && !remoteTask.hidden) ||
-            !remoteTask.due || isoDateOnly(remoteTask.due) !== dueDate;
+        const needsRepair = remoteTask
+          ? (remoteTask.status !== 'completed' && !remoteTask.completed && !remoteTask.hidden) ||
+            !remoteTask.due || isoDateOnly(remoteTask.due) !== dueDate
+          : mapped
+            ? mapped.status !== 'completed' || mapped.due_date !== dueDate
+            : true;
         if (needsRepair) {
           const patched = await tasks.tasks.patch({
             tasklist: '@default',
@@ -1257,7 +1288,10 @@ async function syncRoutineCompletionHistory(userId, account, tasks, selectedIds,
           remoteUpdatedAt = toIso(patched.data?.updated, null);
           repaired++;
         } else {
-          status = mapped?.status || remoteTask?.status || 'completed';
+          status = remoteTask
+            ? (remoteTask.status === 'completed' || remoteTask.completed || remoteTask.hidden
+              ? 'completed' : remoteTask.status || 'completed')
+            : mapped?.status || 'completed';
           remoteUpdatedAt = mapped?.remote_updated_at || toIso(remoteTask?.updated, null);
         }
       } else {
