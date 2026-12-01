@@ -1220,7 +1220,7 @@ async function syncRoutineCompletionHistory(userId, account, tasks, selectedIds,
     // task for the same routine/date instead of publishing another copy.
     if (!mapped) {
       const legacyCandidates = db.prepare(`SELECT * FROM google_tasks
-        WHERE account_key=? AND routine_id=? AND status='completed'
+        WHERE account_key=? AND routine_id=? AND status IN ('completed','deleted')
           AND completion_id IS NULL AND due_date=?`)
         .all(account.account_key, completion.routine_id, dueDate);
       if (legacyCandidates.length === 1) {
