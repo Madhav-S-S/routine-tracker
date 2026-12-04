@@ -1610,6 +1610,8 @@ function queueRoutineTaskPublish(userId, routineIds = null) {
       await syncRoutineTasks(userId, queue.all ? null : [...queue.ids], { pullChanges: false });
     } catch (error) {
       console.warn(`Google Task publish failed for ${userId}:`, error.message);
+      const account = getCurrentGoogleAccount(userId);
+      if (account) recordGoogleSyncError(account.account_key, 'Google Tasks sync', error);
     }
   };
   queue.timer = setTimeout(run, 900);
@@ -1633,7 +1635,11 @@ function queueTaskPullSync(userId) {
     taskPullQueues.delete(userId);
     if (taskSyncLocks.has(userId)) return;
     try { await syncRoutineTasks(userId, null, { pullChanges: true }); }
-    catch (error) { console.warn(`Google Task refresh failed for ${userId}:`, error.message); }
+    catch (error) {
+      console.warn(`Google Task refresh failed for ${userId}:`, error.message);
+      const currentAccount = getCurrentGoogleAccount(userId);
+      if (currentAccount) recordGoogleSyncError(currentAccount.account_key, 'Google Tasks sync', error);
+    }
   }, 250);
   if (timer.unref) timer.unref();
   taskPullQueues.set(userId, timer);
@@ -1832,6 +1838,15 @@ function googleStatus(userId) {
     needsReconnect: /invalid_grant|invalid credentials|token has been expired or revoked|refresh token.*(?:expired|revoked)/i.test(String(account.last_error || '')),
     error: account.last_error || null
   };
+}
+function recordGoogleSyncError(accountKey, source, error) {
+  if (!accountKey) return;
+  try {
+    db.prepare('UPDATE google_accounts SET last_error=?,updated_at=? WHERE account_key=?')
+      .run(`${source}: ${error?.message || String(error)}`, nowIso(), accountKey);
+  } catch (persistError) {
+    console.warn('Could not persist Google sync error:', persistError.message);
+  }
 }
 function statsFor(userId, routines) {
   const monthStart = new Date();
@@ -3051,7 +3066,11 @@ async function runBackgroundTaskSync() {
       if (!ready) continue;
     }
     try { await syncRoutineTasks(user.id); }
-    catch (error) { console.warn(`Google Tasks background sync failed for ${user.id}:`, error.message); }
+    catch (error) {
+      console.warn(`Google Tasks background sync failed for ${user.id}:`, error.message);
+      const account = getCurrentGoogleAccount(user.id);
+      if (account) recordGoogleSyncError(account.account_key, 'Google Tasks sync', error);
+    }
   }
 }
 async function restoreDriveStateBeforeInitialTaskSync() {
