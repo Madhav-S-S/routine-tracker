@@ -23,6 +23,7 @@ const COOKIE_SECURE = String(process.env.COOKIE_SECURE || 'false').toLowerCase()
 const DRIVE_AUTO_SYNC = String(process.env.DRIVE_AUTO_SYNC || 'true').toLowerCase() !== 'false';
 // Set false temporarily on the known-good source server when rebuilding a lost Drive mapping backup.
 const DRIVE_RESTORE_ON_STARTUP = String(process.env.DRIVE_RESTORE_ON_STARTUP || 'true').toLowerCase() !== 'false';
+const DRIVE_RESTORE_RETRY_BASE_MS = Math.max(30000, Number(process.env.DRIVE_RESTORE_RETRY_BASE_MS || 60000));
 const DRIVE_AUTO_SYNC_DELAY_MS = Math.max(15000, Number(process.env.DRIVE_AUTO_SYNC_DELAY_MS || 30000));
 const CALENDAR_SYNC_INTERVAL_MS = Number(process.env.CALENDAR_SYNC_INTERVAL_MS || 300000);
 const TASK_SYNC_INTERVAL_MS = Math.max(120000, Number(process.env.TASK_SYNC_INTERVAL_MS || 120000));
@@ -663,7 +664,7 @@ async function listAllDefaultGoogleTasks(tasks) {
   do {
     const response = await tasks.tasks.list({
       tasklist: '@default', maxResults: 100,
-      showCompleted: true, showDeleted: true, showHidden: true,
+      showCompleted: true, showDeleted: true, showHidden: true, showAssigned: true,
       fields: 'items(id,title,notes,due,status,completed,updated,deleted,hidden),nextPageToken',
       ...(pageToken ? { pageToken } : {})
     });
@@ -687,6 +688,8 @@ const taskSyncLocks = new Set();
 // A connected account must restore its shared Drive state before any task
 // publisher or backup writer is allowed to run in this process.
 const driveRestoreReadyUsers = new Set();
+const driveRestoreRetryState = new Map();
+const driveRestoreInFlight = new Map();
 
 // Pull changes made in Google Tasks/Calendar back into Routine Tracker.
 // The Tasks API requires both showCompleted and showHidden to return tasks
@@ -1095,6 +1098,7 @@ async function syncGoogleTaskChanges(userId, account) {
     showCompleted: true,
     showDeleted: true,
     showHidden: true,
+    showAssigned: true,
     maxResults: 100,
     fields: 'items(id,status,completed,updated,due,deleted,hidden),nextPageToken'
   };
@@ -1823,6 +1827,8 @@ function googleStatus(userId) {
     picture: account.picture,
     lastCalendarSync: account.last_calendar_sync,
     lastDriveSync: account.last_drive_sync,
+    driveReady: driveRestoreReadyUsers.has(userId),
+    driveRestoreError: String(account.last_error || '').startsWith('Drive restore:') ? account.last_error : null,
     error: account.last_error || null
   };
 }
@@ -1865,6 +1871,34 @@ async function findDriveFileByName(drive, name) {
     fields: 'files(id,name,modifiedTime)'
   });
   return (found.data.files || [])[0]?.id || null;
+}
+
+// Cached file IDs can outlive a deleted/moved Drive file. Verify them and
+// rediscover by filename before treating the account's backup as unavailable.
+async function resolveDriveBackupFileId(drive, cachedId, name) {
+  let cachedError = null;
+  if (cachedId) {
+    try {
+      const existing = await drive.files.get({ fileId: cachedId, fields: 'id,trashed' });
+      if (existing.data?.trashed !== true) return cachedId;
+    } catch (error) {
+      const status = Number(error.code || error.response?.status || error.status);
+      if (![403, 404, 410].includes(status)) throw error;
+      cachedError = error;
+    }
+  }
+  const discoveredId = await findDriveFileByName(drive, name);
+  if (discoveredId) return discoveredId;
+  if (cachedError && Number(cachedError.code || cachedError.response?.status || cachedError.status) === 403) {
+    throw new Error(`Google Drive denied access to the saved "${name}" file, and no accessible replacement was found.`);
+  }
+  return null;
+}
+
+function isSupportedDriveBackup(backup) {
+  return Boolean(backup && backup.product === 'Routine Tracker' &&
+    [1, 2].includes(Number(backup.formatVersion)) &&
+    Array.isArray(backup.routines) && Array.isArray(backup.completions));
 }
 
 async function syncDriveBackup(userId, options = {}) {
@@ -2010,48 +2044,65 @@ async function restoreDriveBackup(userId, options = {}) {
   const drive = driveApi(accountKey);
   const account = db.prepare(`SELECT drive_file_id,database_backup_file_id FROM google_accounts
     WHERE account_key=?`).get(accountKey);
-  const databaseBackupFileId = account?.database_backup_file_id ||
-    await findDriveFileByName(drive, 'Routine Tracker Database.sqlite');
-  const fileId = account?.drive_file_id ||
-    await findDriveFileByName(drive, 'Routine Tracker Backup.json');
+  const databaseBackupFileId = await resolveDriveBackupFileId(
+    drive, account?.database_backup_file_id, 'Routine Tracker Database.sqlite'
+  );
+  const fileId = await resolveDriveBackupFileId(
+    drive, account?.drive_file_id, 'Routine Tracker Backup.json'
+  );
   const candidates = [];
+  const candidateErrors = [];
 
-  // Compare Drive's modification timestamps. The JSON export can be newer
-  // than the periodic SQLite snapshot, so never blindly prefer SQLite.
+  // Compare Drive's modification timestamps. Each backup is read independently:
+  // a damaged SQLite snapshot must not hide a valid JSON backup (or vice versa).
   if (databaseBackupFileId) {
-    const meta = await drive.files.get({ fileId: databaseBackupFileId, fields: 'id,modifiedTime' });
-    candidates.push({
-      kind: 'sqlite',
-      modifiedAt: Date.parse(meta.data.modifiedTime || '') || 0,
-      backup: await readSqliteBackupFromDrive(drive, databaseBackupFileId, accountKey)
-    });
+    try {
+      const meta = await drive.files.get({ fileId: databaseBackupFileId, fields: 'id,modifiedTime' });
+      const sqliteBackup = await readSqliteBackupFromDrive(drive, databaseBackupFileId, accountKey);
+      if (!isSupportedDriveBackup(sqliteBackup)) throw new Error('The SQLite file is not a supported Routine Tracker backup.');
+      candidates.push({
+        kind: 'sqlite',
+        modifiedAt: Date.parse(meta.data.modifiedTime || '') || 0,
+        backup: sqliteBackup
+      });
+    } catch (error) {
+      candidateErrors.push(`SQLite backup: ${error.message}`);
+    }
   }
   if (fileId) {
-    const meta = await drive.files.get({ fileId, fields: 'id,modifiedTime' });
-    const response = await drive.files.get({ fileId, alt: 'media' }, { responseType: 'stream' });
-    const jsonBackup = safeJsonParse(await readStream(response.data));
-    if (jsonBackup) candidates.push({
-      kind: 'json',
-      modifiedAt: Date.parse(meta.data.modifiedTime || '') || 0,
-      backup: jsonBackup
-    });
+    try {
+      const meta = await drive.files.get({ fileId, fields: 'id,modifiedTime' });
+      const response = await drive.files.get({ fileId, alt: 'media' }, { responseType: 'stream' });
+      const jsonBackup = safeJsonParse(await readStream(response.data));
+      if (!isSupportedDriveBackup(jsonBackup)) throw new Error('The JSON file is not a supported Routine Tracker backup.');
+      candidates.push({
+        kind: 'json',
+        modifiedAt: Date.parse(meta.data.modifiedTime || '') || 0,
+        backup: jsonBackup
+      });
+    } catch (error) {
+      candidateErrors.push(`JSON backup: ${error.message}`);
+    }
   }
   candidates.sort((a, b) => b.modifiedAt - a.modifiedAt);
   const selected = candidates[0] || null;
   const backup = selected?.backup || null;
 
   if (!backup) {
+    if (candidateErrors.length) {
+      throw new Error(`Could not read any Routine Tracker backup from Google Drive. ${candidateErrors.join(' | ')}`);
+    }
     if (options.allowMissing) {
       driveRestoreReadyUsers.add(userId);
+      driveRestoreRetryState.delete(userId);
+      const readyAt = nowIso();
+      // Clear stale IDs so the next upload creates/re-discovers the actual file.
+      db.prepare(`UPDATE google_accounts SET drive_file_id=?,database_backup_file_id=?,last_error=NULL,updated_at=? WHERE account_key=?`)
+        .run(fileId, databaseBackupFileId, readyAt, accountKey);
+      queueDriveSync(userId);
       return { restored: false, routineCount: 0, completionCount: 0, googleTaskMappingCount: 0 };
     }
     throw new Error('No Routine Tracker SQLite or JSON backup was found in this Google Drive.');
-  }
-  if (backup.product !== 'Routine Tracker' ||
-      ![1, 2].includes(Number(backup.formatVersion)) ||
-      !Array.isArray(backup.routines) ||
-      !Array.isArray(backup.completions)) {
-    throw new Error('The Drive file is not a supported Routine Tracker backup.');
   }
 
   let routineCount = 0;
@@ -2164,13 +2215,13 @@ async function restoreDriveBackup(userId, options = {}) {
   }
 
   driveRestoreReadyUsers.add(userId);
+  driveRestoreRetryState.delete(userId);
   const syncedAt = nowIso();
   db.prepare(`UPDATE google_accounts SET
-    drive_file_id=COALESCE(?,drive_file_id),
-    database_backup_file_id=COALESCE(?,database_backup_file_id),
+    drive_file_id=?,database_backup_file_id=?,
     last_drive_sync=?,last_error=NULL,updated_at=?
     WHERE account_key=?`)
-    .run(fileId, databaseBackupFileId || null, syncedAt, syncedAt, accountKey);
+    .run(fileId, databaseBackupFileId, syncedAt, syncedAt, accountKey);
   queueDriveSync(userId);
   return {
     restored: true,
@@ -2182,6 +2233,40 @@ async function restoreDriveBackup(userId, options = {}) {
     source: selected.kind
   };
 }
+
+async function ensureDriveRestoreReady(userId, options = {}) {
+  if (driveRestoreReadyUsers.has(userId)) return true;
+  const existingAttempt = driveRestoreInFlight.get(userId);
+  if (existingAttempt) return existingAttempt;
+
+  const previous = driveRestoreRetryState.get(userId);
+  if (!options.force && previous && Date.now() < previous.nextAttemptAt) return false;
+
+  const attempt = (async () => {
+    try {
+      await restoreDriveBackup(userId, { allowMissing: true });
+      driveRestoreRetryState.delete(userId);
+      return true;
+    } catch (error) {
+      const attempts = (previous?.attempts || 0) + 1;
+      const delay = Math.min(15 * 60 * 1000, DRIVE_RESTORE_RETRY_BASE_MS * (2 ** Math.min(attempts - 1, 4)));
+      driveRestoreRetryState.set(userId, { attempts, nextAttemptAt: Date.now() + delay });
+      const user = db.prepare('SELECT google_account_key FROM users WHERE id=?').get(userId);
+      if (user?.google_account_key) {
+        db.prepare('UPDATE google_accounts SET last_error=?,updated_at=? WHERE account_key=?')
+          .run(`Drive restore: ${error.message}`, nowIso(), user.google_account_key);
+      }
+      const label = options.initial ? 'Initial Drive restore failed' : 'Drive restore retry failed';
+      console.error(`${label} for ${userId}: ${error.message}. Retrying in ${Math.round(delay / 1000)} seconds.`);
+      return false;
+    } finally {
+      driveRestoreInFlight.delete(userId);
+    }
+  })();
+  driveRestoreInFlight.set(userId, attempt);
+  return attempt;
+}
+
 const calendarSyncLocks = new Set();
 async function syncCalendarForAccount(accountKey, attempt = 0) {
   if (calendarSyncLocks.has(accountKey)) return { skipped: true };
@@ -2202,7 +2287,7 @@ async function syncCalendarForAccount(accountKey, attempt = 0) {
       try {
         response = await calendar.events.list(params);
       } catch (error) {
-        if (error.code === 410 && attempt === 0) {
+        if (Number(error.code || error.response?.status) === 410 && attempt === 0) {
           db.prepare('DELETE FROM google_events WHERE account_key = ?').run(accountKey);
           db.prepare('UPDATE google_accounts SET calendar_sync_token = NULL WHERE account_key = ?').run(accountKey);
           calendarSyncLocks.delete(accountKey);
@@ -2418,7 +2503,11 @@ app.get('/auth/google/callback', async (req, res, next) => {
         // workspace too: imports preserve local-only records and resolve routine
         // conflicts using updated_at, while restoring Google Task IDs prevents
         // a second server from creating duplicate tasks.
-        await restoreDriveBackup(canonicalUserId, { allowMissing: true });
+        const driveReady = await ensureDriveRestoreReady(canonicalUserId, { force: true, initial: true });
+        if (!driveReady) {
+          res.redirect('/?google_error=drive_restore_failed');
+          return;
+        }
         syncCalendarForAccount(accountKey).catch((error) => console.warn('Initial Calendar sync failed:', error.message));
         queueDriveSync(canonicalUserId);
         res.redirect('/?connected=1');
@@ -2947,7 +3036,10 @@ const server = app.listen(PORT, () => {
 async function runBackgroundTaskSync() {
   const users = db.prepare('SELECT id FROM users WHERE google_account_key IS NOT NULL').all();
   for (const user of users) {
-    if (!driveRestoreReadyUsers.has(user.id)) continue;
+    if (!driveRestoreReadyUsers.has(user.id)) {
+      const ready = await ensureDriveRestoreReady(user.id);
+      if (!ready) continue;
+    }
     try { await syncRoutineTasks(user.id); }
     catch (error) { console.warn(`Google Tasks background sync failed for ${user.id}:`, error.message); }
   }
@@ -2955,20 +3047,17 @@ async function runBackgroundTaskSync() {
 async function restoreDriveStateBeforeInitialTaskSync() {
   const users = db.prepare('SELECT id FROM users WHERE google_account_key IS NOT NULL').all();
   for (const user of users) {
-    try {
-      if (DRIVE_RESTORE_ON_STARTUP) {
-        const restored = await restoreDriveBackup(user.id, { allowMissing: true });
-        console.log(`Initial Drive restore complete for ${user.id}: ${restored.routineCount || 0} routines, ${restored.googleTaskMappingCount || 0} Google Task mappings.`);
-      } else {
-        // Recovery mode: use this installation's existing mappings as the
-        // source of truth for one controlled migration backup.
-        driveRestoreReadyUsers.add(user.id);
-        console.warn(`Startup Drive restore disabled for ${user.id}; using its local SQLite data as the recovery source.`);
+    if (DRIVE_RESTORE_ON_STARTUP) {
+      const ready = await ensureDriveRestoreReady(user.id, { force: true, initial: true });
+      if (ready) {
+        const account = db.prepare('SELECT last_drive_sync FROM google_accounts WHERE account_key=(SELECT google_account_key FROM users WHERE id=?)').get(user.id);
+        console.log(`Initial Drive restore ready for ${user.id}; last successful Drive sync: ${account?.last_drive_sync || 'no backup yet'}.`);
       }
-    } catch (error) {
-      // Keep publishing and backup uploads paused for this account until a
-      // manual Drive restore succeeds; never overwrite an unreadable backup.
-      console.error(`Initial Drive restore failed for ${user.id}; Google Task publishing is paused:`, error.message);
+    } else {
+      // Recovery mode: use this installation's existing mappings as the
+      // source of truth for one controlled migration backup.
+      driveRestoreReadyUsers.add(user.id);
+      console.warn(`Startup Drive restore disabled for ${user.id}; using its local SQLite data as the recovery source.`);
     }
   }
   await runBackgroundTaskSync();
