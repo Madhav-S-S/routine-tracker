@@ -1713,3 +1713,35 @@ body { min-height: 100%; overflow-x: hidden; }
 
 /* Fast view switching: tab changes do not replay a page entrance animation. */
 .page-view.active { animation: none !important; }
+
+
+/* Public information links in the app footer and privacy panel. */
+.app-footer .footer-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  color: #aab6a5;
+  font-size: 9px;
+}
+.app-footer .footer-links a,
+.privacy-policy-link a {
+  color: #b9c98d;
+  text-decoration: none;
+}
+.app-footer .footer-links a:hover,
+.privacy-policy-link a:hover {
+  color: #d7f36a;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.privacy-policy-link {
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(215,243,106,.15);
+  font-size: 9px;
+  font-weight: 700;
+}
+@media (max-width: 680px) {
+  .app-footer .footer-links { gap: 12px; font-size: 9px; }
+}
