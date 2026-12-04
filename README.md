@@ -206,3 +206,14 @@ Health endpoint: `GET /api/health`.
 - [Google Drive API OAuth scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
 - [Google Calendar incremental synchronization](https://developers.google.com/workspace/calendar/api/guides/sync)
 - [Google Calendar API authorization scopes](https://developers.google.com/workspace/calendar/api/auth)
+
+
+## 8. Public pages for Google OAuth
+
+The public product homepage and policy pages are served as static files, without requiring an app session:
+
+- Homepage: `https://YOUR-DOMAIN/home.html`
+- Privacy Policy: `https://YOUR-DOMAIN/privacy.html`
+- Terms of Service: `https://YOUR-DOMAIN/terms.html`
+
+Use the same HTTPS domain as the deployed app in Google Auth Platform → Branding. The homepage links to the policy pages and explains the app's Google integrations. Before publishing, verify the domain in Google Search Console and ensure the support email shown in Google Auth Platform is the privacy contact referenced by the policy.
