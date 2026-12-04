@@ -1829,6 +1829,7 @@ function googleStatus(userId) {
     lastDriveSync: account.last_drive_sync,
     driveReady: driveRestoreReadyUsers.has(userId),
     driveRestoreError: String(account.last_error || '').startsWith('Drive restore:') ? account.last_error : null,
+    needsReconnect: /invalid_grant|invalid credentials|token has been expired or revoked|refresh token.*(?:expired|revoked)/i.test(String(account.last_error || '')),
     error: account.last_error || null
   };
 }
@@ -2433,6 +2434,7 @@ app.get('/auth/google', (req, res, next) => {
     const state = crypto.randomBytes(32).toString('hex');
     req.session.oauthState = state;
     req.session.oauthSwitch = req.query.switch === '1';
+    req.session.oauthReauthorize = req.query.reauthorize === '1';
     const options = {
       access_type: 'offline',
       include_granted_scopes: true,
@@ -2453,6 +2455,8 @@ app.get('/auth/google/callback', async (req, res, next) => {
       return res.status(400).send('Google sign-in could not be verified. Return to the app and try again.');
     }
     delete req.session.oauthState;
+    const reauthorizing = req.session.oauthReauthorize === true;
+    delete req.session.oauthReauthorize;
     const client = oauthClient();
     const { tokens } = await client.getToken(String(req.query.code || ''));
     client.setCredentials(tokens);
@@ -2466,8 +2470,12 @@ app.get('/auth/google/callback', async (req, res, next) => {
     const currentUser = db.prepare('SELECT * FROM users WHERE id = ?').get(currentUserId);
     const canonicalUserId = accountKey;
     const oldAccount = db.prepare('SELECT * FROM google_accounts WHERE account_key = ?').get(accountKey);
-    let mergedTokens = { ...(oldAccount ? decryptTokens(oldAccount.tokens_enc) : {}), ...tokens };
-    if (!tokens.refresh_token && oldAccount) mergedTokens.refresh_token = decryptTokens(oldAccount.tokens_enc).refresh_token;
+    const previousTokens = oldAccount ? decryptTokens(oldAccount.tokens_enc) : {};
+    let mergedTokens = { ...previousTokens, ...tokens };
+    if (!tokens.refresh_token && oldAccount && !reauthorizing) mergedTokens.refresh_token = previousTokens.refresh_token;
+    if (reauthorizing && !tokens.refresh_token) {
+      throw new Error('Google did not issue a new refresh token. Remove Routine Tracker from your Google Account security permissions, then reconnect.');
+    }
     if (!mergedTokens.refresh_token) {
       throw new Error('Google did not return a long-lived refresh token. Open Google account permissions, remove this app, then connect again.');
     }
