@@ -45,7 +45,7 @@ const ROUTINE_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-CA', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
 });
 const SESSION_MAX_AGE = 1000 * 60 * 60 * 24 * 365;
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.9.1';
 
 if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.includes('replace-with')) {
   throw new Error('Set SESSION_SECRET in your .env file before starting the app.');
@@ -1881,6 +1881,7 @@ async function resolveDriveBackupFileId(drive, cachedId, name) {
     try {
       const existing = await drive.files.get({ fileId: cachedId, fields: 'id,trashed' });
       if (existing.data?.trashed !== true) return cachedId;
+      cachedError = new Error('The saved Drive file is in the trash.');
     } catch (error) {
       const status = Number(error.code || error.response?.status || error.status);
       if (![403, 404, 410].includes(status)) throw error;
@@ -1889,8 +1890,9 @@ async function resolveDriveBackupFileId(drive, cachedId, name) {
   }
   const discoveredId = await findDriveFileByName(drive, name);
   if (discoveredId) return discoveredId;
-  if (cachedError && Number(cachedError.code || cachedError.response?.status || cachedError.status) === 403) {
-    throw new Error(`Google Drive denied access to the saved "${name}" file, and no accessible replacement was found.`);
+  if (cachedError) {
+    const status = Number(cachedError.code || cachedError.response?.status || cachedError.status);
+    throw new Error(`The saved "${name}" backup could not be accessed (Drive status ${status || 'unknown'}), and no accessible replacement was found. No existing backup was overwritten.`);
   }
   return null;
 }
