@@ -1,11 +1,11 @@
 'use strict';
 
-const CACHE_NAME = 'routine-tracker-shell-v6';
+const CACHE_NAME = 'routine-tracker-shell-v7';
 const APP_SHELL = [
   '/',
   '/index.html',
-  '/styles.css?v=20261120-speed-v1',
-  '/app.js?v=20261124-instant-cache-v1',
+  '/styles.css?v=20261204-drive-restore-status-v1',
+  '/app.js?v=20261204-google-task-sync-v1',
   '/favicon.svg',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
