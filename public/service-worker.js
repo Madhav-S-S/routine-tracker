@@ -1,10 +1,10 @@
 'use strict';
 
-const CACHE_NAME = 'routine-tracker-shell-v7';
+const CACHE_NAME = 'routine-tracker-shell-v8';
 const APP_SHELL = [
   '/',
   '/index.html',
-  '/styles.css?v=20261204-drive-restore-status-v1',
+  '/styles.css?v=20261204-public-legal-pages-v1',
   '/app.js?v=20261204-google-task-sync-v1',
   '/favicon.svg',
   '/manifest.webmanifest',
@@ -36,6 +36,11 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/auth/')) return;
 
   if (request.mode === 'navigate') {
+    // Keep public information and legal pages as their own documents.
+    if (url.pathname !== '/' && url.pathname !== '/index.html') {
+      event.respondWith(fetch(request));
+      return;
+    }
     const update = fetch(request).then(async (response) => {
       if (response.ok) {
         const cache = await caches.open(CACHE_NAME);
