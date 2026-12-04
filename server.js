@@ -45,7 +45,7 @@ const ROUTINE_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-CA', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
 });
 const SESSION_MAX_AGE = 1000 * 60 * 60 * 24 * 365;
-const APP_VERSION = '1.9.1';
+const APP_VERSION = '1.9.2';
 
 if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.includes('replace-with')) {
   throw new Error('Set SESSION_SECRET in your .env file before starting the app.');
@@ -432,7 +432,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
   immutable: true,
   setHeaders(res, filePath) {
     const name = path.basename(filePath);
-    if (name === 'index.html' || name === 'service-worker.js') {
+    if (['index.html', 'service-worker.js', 'home.html', 'privacy.html', 'terms.html'].includes(name)) {
       res.setHeader('Cache-Control', 'no-cache');
     } else if (name === 'manifest.webmanifest') {
       res.setHeader('Cache-Control', 'public, max-age=3600');
