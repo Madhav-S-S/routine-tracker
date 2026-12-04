@@ -456,12 +456,15 @@ function loadBootstrap(showError = true) {
         renderAll();
       }
       const driveReady = Boolean(state.google.connected && state.google.driveReady);
+      const needsReconnect = Boolean(state.google.connected && state.google.needsReconnect);
       const savedLabel = !state.google.connected
         ? 'Saved on this server'
-        : driveReady
-          ? (state.google.lastDriveSync ? 'Saved · Google backup ready' : 'Saved · Google linked')
-          : 'Saved locally · Drive restore pending';
-      setSyncState(driveReady ? 'saved' : state.google.connected ? 'syncing' : 'saved', savedLabel);
+        : needsReconnect
+          ? 'Saved locally · Reconnect Google'
+          : driveReady
+            ? (state.google.lastDriveSync ? 'Saved · Google backup ready' : 'Saved · Google linked')
+            : 'Saved locally · Drive restore pending';
+      setSyncState(driveReady ? 'saved' : state.google.connected ? (needsReconnect ? 'error' : 'syncing') : 'saved', savedLabel);
       if (!legacyMigrationPromise) {
         const migration = migrateLegacyRoutineIconBackgrounds();
         legacyMigrationPromise = migration.then((changed) => {
@@ -596,11 +599,13 @@ function renderRoutineGrids() {
 function renderGoogleSettings() {
   const google = state.google || {};
   const connected = Boolean(google.connected);
-  $('#googleStatusPill').textContent = connected ? 'Connected' : 'Not connected';
-  $('#googleStatusPill').classList.toggle('connected', connected);
-  $('#googleConnectButton').hidden = connected;
-  $('#googleConnectButton').textContent = 'Connect Google ↗';
-  $('#googleConnectButton').href = '/auth/google';
+  const needsReconnect = Boolean(google.needsReconnect);
+  $('#googleStatusPill').textContent = !connected ? 'Not connected' : needsReconnect ? 'Reconnect required' : 'Connected';
+  $('#googleStatusPill').classList.toggle('connected', connected && !needsReconnect);
+  $('#googleStatusPill').classList.toggle('error', connected && needsReconnect);
+  $('#googleConnectButton').hidden = connected && !needsReconnect;
+  $('#googleConnectButton').textContent = needsReconnect ? 'Reconnect Google ↗' : 'Connect Google ↗';
+  $('#googleConnectButton').href = needsReconnect ? '/auth/google?reauthorize=1' : '/auth/google';
   $('#googleSwitchButton').hidden = !connected;
   $('#googleSwitchButton').textContent = 'Switch account';
   $('#googleUnlinkButton').hidden = !connected;
@@ -609,24 +614,29 @@ function renderGoogleSettings() {
     const picture = google.picture ? `<img src="${escapeHtml(google.picture)}" alt="">` : `<div class="avatar">G</div>`;
     $('#connectedAccount').innerHTML = `${picture}<div><strong>${escapeHtml(google.displayName || 'Google account')}</strong><small>${escapeHtml(google.email || '')}</small></div>`;
   }
-  $('#driveSyncButton').disabled = !connected;
-  $('#driveRestoreButton').disabled = !connected;
-  $('#calendarSyncButton').disabled = !connected;
   const driveReady = Boolean(google.driveReady);
+  $('#driveSyncButton').disabled = !connected || !driveReady;
+  $('#driveRestoreButton').disabled = !connected;
+  $('#calendarSyncButton').disabled = !connected || needsReconnect;
   $('#driveStatus').textContent = !connected
     ? 'Waiting for Google'
-    : !driveReady
-      ? (google.driveRestoreError ? 'Restore failed · retrying' : 'Restoring backup…')
-      : google.lastDriveSync
-        ? `Last sync ${timeAgo(google.lastDriveSync)}`
-        : 'Creating first backup…';
-  $('#driveStatus').classList.toggle('ready', connected && driveReady);
-  $('#driveStatus').classList.toggle('error', connected && !driveReady && Boolean(google.driveRestoreError));
-  $('#calendarStatus').textContent = connected ? (google.lastCalendarSync ? 'Syncing automatically' : 'Connected · first sync') : 'Not connected';
-  $('#calendarStatus').classList.toggle('ready', connected);
-  $('#calendarSyncText').textContent = connected
-    ? `Primary calendar refreshed ${timeAgo(google.lastCalendarSync)}. Automatic refresh runs every few minutes.`
-    : 'Connect Google to start syncing your primary calendar.';
+    : needsReconnect
+      ? 'Reconnect Google'
+      : !driveReady
+        ? (google.driveRestoreError ? 'Restore failed · retrying' : 'Restoring backup…')
+        : google.lastDriveSync
+          ? `Last sync ${timeAgo(google.lastDriveSync)}`
+          : 'Creating first backup…';
+  $('#driveStatus').classList.toggle('ready', connected && driveReady && !needsReconnect);
+  $('#driveStatus').classList.toggle('error', connected && (needsReconnect || (!driveReady && Boolean(google.driveRestoreError))));
+  $('#calendarStatus').textContent = !connected ? 'Not connected' : needsReconnect ? 'Reconnect required' : google.lastCalendarSync ? 'Syncing automatically' : 'Connected · first sync';
+  $('#calendarStatus').classList.toggle('ready', connected && !needsReconnect);
+  $('#calendarStatus').classList.toggle('error', connected && needsReconnect);
+  $('#calendarSyncText').textContent = !connected
+    ? 'Connect Google to start syncing your primary calendar.'
+    : needsReconnect
+      ? 'Google authorization has expired or been revoked. Reconnect Google to resume Drive, Calendar and Tasks sync.'
+      : `Primary calendar refreshed ${timeAgo(google.lastCalendarSync)}. Automatic refresh runs every few minutes.`;
 }
 
 function renderAll() {
