@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#171f19">
+<meta name="description" content="Routine Tracker is a calm, private-first space to plan routines, keep a daily checklist, review progress, and optionally sync with Google Tasks, Calendar, and Drive.">
+<title>routine. — Make room for what matters</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+:root{color-scheme:dark;--bg:#171f19;--panel:#202b22;--muted:#b1bcae;--text:#f1f4e9;--accent:#d7f36a;--line:#3b4a3b}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 82% 0%,rgba(215,243,106,.08),transparent 35%),var(--bg);color:var(--text);font:16px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:var(--accent);text-underline-offset:4px}.wrap{width:min(1080px,calc(100% - 40px));margin:0 auto}
+header{height:82px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+.brand{color:var(--text);text-decoration:none;font-size:25px;font-weight:800;letter-spacing:-1.3px;line-height:1}.brand span{color:var(--accent)}
+.byline{display:block;margin-top:6px;color:var(--muted);font-size:10px;font-weight:650;letter-spacing:1.3px;text-transform:uppercase}
+.header-link{text-decoration:none;font-size:13px;font-weight:700}
+main{padding:80px 0 60px}.eyebrow{color:var(--accent);font-size:11px;font-weight:800;letter-spacing:2px;text-transform:uppercase}
+h1{max-width:760px;margin:15px 0 18px;font-size:clamp(42px,7vw,76px);line-height:1.04;letter-spacing:-4px}
+.lead{max-width:690px;color:#c3ccbd;font-size:clamp(17px,2.2vw,20px);line-height:1.75}
+.actions{display:flex;flex-wrap:wrap;gap:12px;margin:32px 0 66px}
+.button{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 19px;border:1px solid var(--line);border-radius:10px;color:var(--text);font-size:13px;font-weight:750;text-decoration:none}
+.button.primary{border-color:var(--accent);background:var(--accent);color:#1a2118}
+.section-title{margin:0 0 19px;font-size:23px;letter-spacing:-.7px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.feature{min-height:175px;padding:23px;border:1px solid var(--line);border-radius:15px;background:rgba(32,43,34,.8)}
+.symbol{display:grid;place-items:center;width:35px;height:35px;margin-bottom:16px;border-radius:10px;background:rgba(215,243,106,.12);color:var(--accent);font-size:17px}
+.feature h3{margin:0 0 7px;font-size:15px}.feature p{margin:0;color:var(--muted);font-size:13px;line-height:1.7}
+.google-panel{margin-top:25px;padding:27px 28px;border:1px solid var(--line);border-radius:15px;background:#1c271f}
+.google-panel h2{margin:0 0 8px;font-size:20px}.google-panel p,.google-panel li{color:var(--muted);font-size:13px}
+footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding:23px 0 30px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+.legal{display:flex;gap:18px;flex-wrap:wrap}.legal a{color:#c8d2c0}
+@media(max-width:760px){.grid{grid-template-columns:1fr}main{padding-top:55px}h1{letter-spacing:-2.4px}header{height:70px}.google-panel{padding:22px 19px}}
+</style>
+</head>
+<body><div class="wrap">
+<header><a class="brand" href="/home.html">routine<span>.</span><small class="byline">by Madhav</small></a><a class="header-link" href="/">Open the app ↗</a></header>
+<main>
+<div class="eyebrow">A little structure, with room to breathe</div>
+<h1>Make room for what matters.</h1>
+<p class="lead">Routine Tracker is a personal space to plan the habits and repeatable tasks that make up your days. Set a rhythm that works for you, keep track of what you complete, and see your progress without turning everyday life into a race.</p>
+<div class="actions"><a class="button primary" href="/">Open Routine Tracker →</a><a class="button" href="/privacy.html">How your data is handled</a></div>
+<section aria-labelledby="features-heading">
+<h2 class="section-title" id="features-heading">A simple system for everyday routines</h2>
+<div class="grid">
+<article class="feature"><div class="symbol" aria-hidden="true">↻</div><h3>Choose your rhythm</h3><p>Set a minimum or target number of check-ins over a period, or repeat a routine after a chosen number of days, weeks, or months.</p></article>
+<article class="feature"><div class="symbol" aria-hidden="true">✓</div><h3>Keep a clear checklist</h3><p>See what is due, mark routines complete, and review your activity history and progress in one place.</p></article>
+<article class="feature"><div class="symbol" aria-hidden="true">▦</div><h3>See your calendar</h3><p>View routine dates alongside events from your primary Google Calendar in a single monthly view.</p></article>
+</div></section>
+<section class="google-panel" aria-labelledby="google-heading">
+<h2 id="google-heading">Optional Google connection</h2>
+<p>You can use Routine Tracker without connecting a Google account. When you choose to connect one, the app uses Google services only for the features you request:</p>
+<ul>
+<li>Google sign-in identifies the account associated with your browser session.</li>
+<li>Google Tasks synchronizes routine checklist items and their completion status.</li>
+<li>Google Calendar is accessed read-only to show events from your primary calendar.</li>
+<li>Google Drive stores and restores backup files created or opened by Routine Tracker.</li>
+</ul>
+<p>Google access and refresh tokens are encrypted in the app's server database. The app does not sell Google user data or use it for advertising. Read the <a href="/privacy.html">Privacy Policy</a> for the full explanation of data access, use, storage, and retention.</p>
+</section>
+</main>
+<footer><span>© 2026 routine. · A personal project by Madhav</span><nav class="legal" aria-label="Legal links"><a href="/privacy.html">Privacy Policy</a><a href="/terms.html">Terms of Service</a><a href="/">Open app</a></nav></footer>
+</div></body></html>

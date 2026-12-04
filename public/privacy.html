@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#171f19">
+<meta name="description" content="Privacy Policy for Routine Tracker, including how Google user data is accessed, used, stored, and protected.">
+<title>Privacy Policy — routine.</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+:root{color-scheme:dark;--bg:#171f19;--muted:#b8c2b2;--text:#f1f4e9;--accent:#d7f36a;--line:#3b4a3b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.78 system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:var(--accent);text-underline-offset:4px}.wrap{width:min(850px,calc(100% - 38px));margin:0 auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:27px 0;border-bottom:1px solid var(--line)}
+.brand{color:var(--text);text-decoration:none;font-size:23px;font-weight:850;letter-spacing:-1px}.brand span{color:var(--accent)}
+.back{font-size:13px;font-weight:700;text-decoration:none}main{padding:48px 0 70px}
+.eyebrow{color:var(--accent);font-size:10px;font-weight:800;letter-spacing:1.8px;text-transform:uppercase}
+h1{margin:8px 0 5px;font-size:clamp(34px,5vw,48px);line-height:1.15;letter-spacing:-1.8px}
+.updated{margin:0 0 30px;color:var(--muted);font-size:12px}
+.intro{padding:20px 22px;border:1px solid var(--line);border-radius:12px;background:#202b22;color:#d8e0d2}
+h2{margin:32px 0 9px;font-size:20px;letter-spacing:-.45px}h3{margin:20px 0 7px;font-size:15px}
+p,li{color:#c3cdbd}p{margin:9px 0 13px}ul{padding-left:22px}li{margin:6px 0}
+.scope-list{display:grid;grid-template-columns:1fr;gap:10px;margin:14px 0}
+.scope{padding:15px 17px;border:1px solid var(--line);border-radius:10px;background:rgba(32,43,34,.65)}
+.scope strong{display:block;margin-bottom:4px;color:var(--text);font-size:14px}.scope p{margin:0;font-size:13px}
+footer{padding:21px 0 32px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+footer nav{display:flex;gap:17px;flex-wrap:wrap;margin-top:8px}
+@media(max-width:600px){header{padding:20px 0}main{padding-top:35px}}
+</style>
+</head>
+<body><div class="wrap">
+<header><a class="brand" href="/home.html">routine<span>.</span></a><a class="back" href="/">Open Routine Tracker ↗</a></header>
+<main>
+<div class="eyebrow">Privacy and data practices</div>
+<h1>Privacy Policy</h1>
+<p class="updated">Effective date: December 4, 2026</p>
+<div class="intro">Routine Tracker is a personal routine-planning application operated by Madhav. This policy explains what information the app handles, how its optional Google integrations work, where information is stored, and how you can request its removal. Google connection is optional; the core routine tracker can be used without connecting Google.</div>
+
+<h2>1. Information the app handles</h2>
+<ul>
+<li><strong>Routine information:</strong> routine names, notes you enter, schedule rules, dates, completion records, and related task status.</li>
+<li><strong>Google account information:</strong> when you connect Google, the app receives an account identifier and basic profile information such as your email address, display name, and profile picture to associate that Google account with the browser's app session.</li>
+<li><strong>Calendar information:</strong> event titles, dates and times, and other event details returned by the read-only primary-calendar integration, so events can be displayed in the app calendar.</li>
+<li><strong>Task information:</strong> Google Tasks data used to synchronize Routine Tracker checklist items and their completion status.</li>
+<li><strong>Technical/session information:</strong> a signed, HTTP-only session cookie and ordinary request/diagnostic log details needed to operate, secure, and troubleshoot the server.</li>
+</ul>
+
+<h2>2. How Google user data is accessed and used</h2>
+<p>Google access is granted only after you choose to connect an account and approve Google's consent screen. The app requests these permissions:</p>
+<div class="scope-list">
+<div class="scope"><strong>Google identity — <code>openid</code>, <code>email</code>, and <code>profile</code></strong><p>Used to identify the connected Google account and associate it with the browser session. The app stores the account identifier and basic profile details needed to display the connected account.</p></div>
+<div class="scope"><strong>Google Tasks — <code>https://www.googleapis.com/auth/tasks</code></strong><p>Used to read task items and their status, and to create or update Routine Tracker checklist tasks so routine tasks and completions can stay synchronized with Google Tasks.</p></div>
+<div class="scope"><strong>Google Calendar — <code>https://www.googleapis.com/auth/calendar.events.readonly</code></strong><p>Used only to read events from your primary Google Calendar and show them in the app. Routine Tracker does not create, edit, or delete Google Calendar events.</p></div>
+<div class="scope"><strong>Google Drive — <code>https://www.googleapis.com/auth/drive.file</code></strong><p>Used to create, read, and update the Routine Tracker backup files that the app creates or that you open with it. The app does not request unrestricted access to your entire Google Drive.</p></div>
+</div>
+<p>Google user data is used only to provide the user-facing features described above, maintain those features, protect the service, and respond to support requests you initiate. It is not sold, used for advertising or ad profiling, or used to build or train generalized artificial-intelligence or machine-learning models. The app does not transfer Google user data to third parties except as needed to provide the Google-integrated features, operate the hosting infrastructure, comply with law, or protect the service and its users.</p>
+<p>Our handling of information received from Google APIs also follows the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener noreferrer">Google API Services User Data Policy</a>, including its Limited Use requirements.</p>
+
+<h2>3. Where information is stored</h2>
+<ul>
+<li><strong>App server:</strong> routine information, completion history, account/profile records, Google API sync metadata, and calendar event copies are stored in the server's SQLite database.</li>
+<li><strong>OAuth credentials:</strong> Google access and refresh tokens are encrypted on the server using AES-256-GCM before being stored in the database. The browser receives a signed HTTP-only session cookie, not the Google OAuth tokens.</li>
+<li><strong>Google Drive backups:</strong> when Drive backup is enabled, the app stores a portable JSON backup and a SQLite database snapshot in your Google Drive. The database snapshot can include routine data, completion history, session records, sync metadata, and encrypted Google token records. The SQLite backup file itself should be treated as sensitive; not every field inside that file is separately encrypted.</li>
+<li><strong>Browser:</strong> the browser keeps the session cookie and may cache app files or temporary app data to make the experience work reliably.</li>
+</ul>
+<p>The app is designed to run on a server selected by its operator. Depending on the deployment, the server host or network provider may process basic connection and operational metadata. The operator may be able to access information stored on the server for maintenance, security, or support.</p>
+
+<h2>4. Sharing and disclosure</h2>
+<p>Routine Tracker does not sell personal information. It does not share Google user data for advertising. Information is sent to Google only when needed for the Google features you enable. Hosting or network providers may process information as necessary to deliver the service. Information may also be disclosed where required by applicable law or where reasonably necessary to protect the service, its operator, or users.</p>
+
+<h2>5. Retention, disconnecting Google, and deletion</h2>
+<p>Routine and account information remains in the server database until it is deleted by the operator. Drive backup files remain in your Google Drive until you delete them there or the operator removes them. Routine Tracker does not automatically erase server records or Drive backups merely because Google access is revoked.</p>
+<p>The app's “Sign out on this browser” action creates a separate local workspace for that browser; it does not delete the Google account's server-side data, revoke the OAuth grant, or remove Drive backups. You can review or revoke the app's Google access at <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">Google Account connections</a>. Revoking access stops future API access but does not by itself remove information already stored by the app.</p>
+<p>To ask a question about this policy or request deletion of information stored on the app server, contact the operator using the support email listed for Routine Tracker on its Google OAuth consent screen. Do not send passwords, OAuth tokens, or sensitive routine notes in a support message.</p>
+
+<h2>6. Security</h2>
+<p>The app uses signed HTTP-only session cookies and encrypts Google OAuth tokens before storing them in its server database. The operator should keep the server, database, environment secrets, and any downloaded database backups secure, and should expose a public deployment only over HTTPS. No internet-connected service can guarantee absolute security.</p>
+
+<h2>7. Changes to this policy</h2>
+<p>This policy may be updated when the app's functionality, integrations, or data practices change. The effective date at the top of this page will be updated when a material revision is published.</p>
+
+<h2>8. Contact</h2>
+<p>For privacy questions or data deletion requests, use the support email shown for Routine Tracker in the Google OAuth consent screen. Routine Tracker is a personal project operated by Madhav.</p>
+</main>
+<footer><div>© 2026 routine. · Privacy Policy</div><nav aria-label="Related pages"><a href="/home.html">Home</a><a href="/terms.html">Terms of Service</a><a href="/">Open app</a></nav></footer>
+</div></body></html>
