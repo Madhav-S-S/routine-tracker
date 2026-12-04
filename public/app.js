@@ -455,7 +455,13 @@ function loadBootstrap(showError = true) {
         lastBootstrapSnapshot = snapshot;
         renderAll();
       }
-      setSyncState('saved', state.google.connected ? 'Saved · Google connected' : 'Saved on this server');
+      const driveReady = Boolean(state.google.connected && state.google.driveReady);
+      const savedLabel = !state.google.connected
+        ? 'Saved on this server'
+        : driveReady
+          ? (state.google.lastDriveSync ? 'Saved · Google backup ready' : 'Saved · Google linked')
+          : 'Saved locally · Drive restore pending';
+      setSyncState(driveReady ? 'saved' : state.google.connected ? 'syncing' : 'saved', savedLabel);
       if (!legacyMigrationPromise) {
         const migration = migrateLegacyRoutineIconBackgrounds();
         legacyMigrationPromise = migration.then((changed) => {
@@ -606,8 +612,16 @@ function renderGoogleSettings() {
   $('#driveSyncButton').disabled = !connected;
   $('#driveRestoreButton').disabled = !connected;
   $('#calendarSyncButton').disabled = !connected;
-  $('#driveStatus').textContent = connected ? (google.lastDriveSync ? `Last sync ${timeAgo(google.lastDriveSync)}` : 'Ready to sync') : 'Waiting for Google';
-  $('#driveStatus').classList.toggle('ready', connected);
+  const driveReady = Boolean(google.driveReady);
+  $('#driveStatus').textContent = !connected
+    ? 'Waiting for Google'
+    : !driveReady
+      ? (google.driveRestoreError ? 'Restore failed · retrying' : 'Restoring backup…')
+      : google.lastDriveSync
+        ? `Last sync ${timeAgo(google.lastDriveSync)}`
+        : 'Creating first backup…';
+  $('#driveStatus').classList.toggle('ready', connected && driveReady);
+  $('#driveStatus').classList.toggle('error', connected && !driveReady && Boolean(google.driveRestoreError));
   $('#calendarStatus').textContent = connected ? (google.lastCalendarSync ? 'Syncing automatically' : 'Connected · first sync') : 'Not connected';
   $('#calendarStatus').classList.toggle('ready', connected);
   $('#calendarSyncText').textContent = connected
