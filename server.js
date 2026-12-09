@@ -26,12 +26,14 @@ const DRIVE_RESTORE_ON_STARTUP = String(process.env.DRIVE_RESTORE_ON_STARTUP || 
 const DRIVE_RESTORE_RETRY_BASE_MS = Math.max(30000, Number(process.env.DRIVE_RESTORE_RETRY_BASE_MS || 60000));
 const DRIVE_AUTO_SYNC_DELAY_MS = Math.max(15000, Number(process.env.DRIVE_AUTO_SYNC_DELAY_MS || 30000));
 const CALENDAR_SYNC_INTERVAL_MS = Number(process.env.CALENDAR_SYNC_INTERVAL_MS || 300000);
-const TASK_SYNC_INTERVAL_MS = Math.max(120000, Number(process.env.TASK_SYNC_INTERVAL_MS || 120000));
-const TASK_SYNC_BOOTSTRAP_COOLDOWN_MS = Math.max(120000, Number(process.env.TASK_SYNC_BOOTSTRAP_COOLDOWN_MS || 120000));
-const TASK_MONTH_CACHE_MS = Math.max(60000, Number(process.env.TASK_MONTH_CACHE_MS || 180000));
-const MANUAL_TASK_SYNC_INTERVAL_MS = Math.max(60000, Number(process.env.MANUAL_TASK_SYNC_INTERVAL_MS || 900000));
-const ROUTINE_TASK_FULL_PUBLISH_COOLDOWN_MS = Math.max(60000, Number(process.env.ROUTINE_TASK_FULL_PUBLISH_COOLDOWN_MS || 180000));
-const TASK_FULL_RECONCILE_INTERVAL_MS = Math.max(300000, Number(process.env.TASK_FULL_RECONCILE_INTERVAL_MS || 1800000));
+const TASK_SYNC_INTERVAL_MS = Math.max(5 * 60 * 1000, Number(process.env.TASK_SYNC_INTERVAL_MS || 30 * 60 * 1000));
+const TASK_SYNC_BOOTSTRAP_COOLDOWN_MS = Math.max(5 * 60 * 1000, Number(process.env.TASK_SYNC_BOOTSTRAP_COOLDOWN_MS || 15 * 60 * 1000));
+// Calendar month snapshots are expensive: they scan every Google Task list.
+// A deliberate Refresh action can still bypass this cache.
+const TASK_MONTH_CACHE_MS = Math.max(5 * 60 * 1000, Number(process.env.TASK_MONTH_CACHE_MS || 12 * 60 * 60 * 1000));
+const MANUAL_TASK_SYNC_INTERVAL_MS = Math.max(60 * 60 * 1000, Number(process.env.MANUAL_TASK_SYNC_INTERVAL_MS || 6 * 60 * 60 * 1000));
+const ROUTINE_TASK_FULL_PUBLISH_COOLDOWN_MS = Math.max(60 * 1000, Number(process.env.ROUTINE_TASK_FULL_PUBLISH_COOLDOWN_MS || 15 * 60 * 1000));
+const TASK_FULL_RECONCILE_INTERVAL_MS = Math.max(60 * 60 * 1000, Number(process.env.TASK_FULL_RECONCILE_INTERVAL_MS || 12 * 60 * 60 * 1000));
 const DATABASE_BACKUP_INTERVAL_MS = Math.max(60000, Number(process.env.DATABASE_BACKUP_INTERVAL_MS || 300000));
 // Routine dates are date-based, while Google reports task completion timestamps
 // as UTC instants. Use the user's local calendar date when computing the next
@@ -184,9 +186,12 @@ ensureColumn('google_tasks', 'legacy_probe_done', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('google_accounts', 'last_task_sync', 'TEXT');
 ensureColumn('google_accounts', 'last_external_task_sync', 'TEXT');
 ensureColumn('google_accounts', 'last_task_full_sync', 'TEXT');
+ensureColumn('google_accounts', 'tasks_quota_retry_after', 'TEXT');
 ensureColumn('google_accounts', 'database_backup_file_id', 'TEXT');
 ensureColumn('google_accounts', 'last_database_backup', 'TEXT');
 ensureColumn('google_tasks', 'identity_marker_added', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('google_tasks', 'pending_due_date', 'TEXT');
+ensureColumn('google_tasks', 'pending_completed_at', 'TEXT');
 
 // Create this index only after in-place column migrations so older SQLite
 // databases without completion_id can still start and upgrade safely.
@@ -537,9 +542,102 @@ function calendarApi(accountKey) {
   return google.calendar({ version: 'v3', auth: client });
 }
 
+function googleTasksErrorText(error) {
+  const apiError = error?.response?.data?.error;
+  const details = Array.isArray(apiError?.errors)
+    ? apiError.errors.map((item) => [item.reason, item.message, item.domain].filter(Boolean).join(' ')).join(' ')
+    : '';
+  return [error?.message, apiError?.message, apiError?.status, details]
+    .filter(Boolean).join(' ').toLowerCase();
+}
+function isGoogleTasksDailyQuotaError(error) {
+  const detail = googleTasksErrorText(error);
+  return /queries per day|quota exceeded.*per day|limit.*per day|quotaexceeded/.test(detail);
+}
+function isGoogleTasksRateLimitError(error) {
+  const detail = googleTasksErrorText(error);
+  const status = Number(error?.code || error?.response?.status);
+  return isGoogleTasksDailyQuotaError(error) || status === 429 ||
+    /ratelimitexceeded|userratelimitexceeded|rate limit exceeded|too many requests/.test(detail);
+}
+function nextMidnightInTimeZone(timeZone, now = new Date()) {
+  const dateFormatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
+  });
+  const clockFormatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+  });
+  const dateParts = dateFormatter.formatToParts(now);
+  const part = (parts, type) => Number(parts.find((item) => item.type === type)?.value || 0);
+  const year = part(dateParts, 'year');
+  const month = part(dateParts, 'month');
+  const day = part(dateParts, 'day');
+  const targetDate = new Date(Date.UTC(year, month - 1, day + 1));
+  const targetYear = targetDate.getUTCFullYear();
+  const targetMonth = targetDate.getUTCMonth() + 1;
+  const targetDay = targetDate.getUTCDate();
+  const targetWallTime = Date.UTC(targetYear, targetMonth - 1, targetDay);
+  let guess = targetWallTime;
+  // Resolve local midnight to UTC, including Pacific daylight-saving changes.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const parts = clockFormatter.formatToParts(new Date(guess));
+    const wallTime = Date.UTC(
+      part(parts, 'year'), part(parts, 'month') - 1, part(parts, 'day'),
+      part(parts, 'hour'), part(parts, 'minute'), part(parts, 'second')
+    );
+    const corrected = guess + targetWallTime - wallTime;
+    if (corrected === guess) break;
+    guess = corrected;
+  }
+  return new Date(guess + 60 * 1000).toISOString();
+}
+function getGoogleTasksQuotaCooldown(accountKey) {
+  const row = db.prepare('SELECT tasks_quota_retry_after FROM google_accounts WHERE account_key=?').get(accountKey);
+  const retryAfter = Date.parse(row?.tasks_quota_retry_after || '') || 0;
+  if (retryAfter > Date.now()) return new Date(retryAfter).toISOString();
+  if (row?.tasks_quota_retry_after) {
+    db.prepare('UPDATE google_accounts SET tasks_quota_retry_after=NULL WHERE account_key=?').run(accountKey);
+  }
+  return null;
+}
+function recordGoogleTasksQuotaFailure(accountKey, error) {
+  if (!isGoogleTasksRateLimitError(error)) return null;
+  const retryAfter = isGoogleTasksDailyQuotaError(error)
+    ? nextMidnightInTimeZone('America/Los_Angeles')
+    : new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  db.prepare('UPDATE google_accounts SET tasks_quota_retry_after=?,updated_at=? WHERE account_key=?')
+    .run(retryAfter, nowIso(), accountKey);
+  return retryAfter;
+}
+function googleTasksCooldownError(retryAfter) {
+  const error = new Error(`Google Tasks API quota cooldown is active until ${retryAfter}. The local data is safe; remote sync will retry afterwards.`);
+  error.code = 429;
+  error.isGoogleTasksQuotaCooldown = true;
+  error.retryAfter = retryAfter;
+  return error;
+}
 function tasksApi(accountKey) {
   const { client } = getGoogleClient(accountKey);
-  return google.tasks({ version: 'v1', auth: client });
+  const api = google.tasks({ version: 'v1', auth: client });
+  // Centralize quota handling so background sync, calendar scans and edits
+  // all observe the same account-level cooldown instead of retrying in loops.
+  for (const method of ['list', 'get', 'insert', 'patch', 'delete']) {
+    const original = api.tasks[method];
+    if (typeof original !== 'function') continue;
+    api.tasks[method] = async (...args) => {
+      const retryAfter = getGoogleTasksQuotaCooldown(accountKey);
+      if (retryAfter) throw googleTasksCooldownError(retryAfter);
+      try {
+        return await original.apply(api.tasks, args);
+      } catch (error) {
+        const cooldown = recordGoogleTasksQuotaFailure(accountKey, error);
+        if (cooldown) error.googleTasksRetryAfter = cooldown;
+        throw error;
+      }
+    };
+  }
+  return api;
 }
 function isoDateOnly(value) {
   const d = new Date(value);
@@ -953,6 +1051,44 @@ async function syncGoogleManualTasks(userId, account) {
 
 const manualTaskMonthLocks = new Set();
 
+async function syncPendingGoogleTaskDateUpdates(userId, account, tasks) {
+  const pending = db.prepare(`SELECT gt.* FROM google_tasks gt
+    JOIN routines r ON r.id=gt.routine_id
+    WHERE gt.account_key=? AND r.user_id=? AND gt.pending_due_date IS NOT NULL
+      AND gt.status<>'deleted'
+    ORDER BY gt.updated_at ASC LIMIT 20`).all(account.account_key, userId);
+  for (const row of pending) {
+    const dueDate = String(row.pending_due_date || '');
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dueDate)) {
+      db.prepare('UPDATE google_tasks SET pending_due_date=NULL,pending_completed_at=NULL WHERE account_key=? AND task_id=?')
+        .run(account.account_key, row.task_id);
+      continue;
+    }
+    try {
+      const requestBody = { due: `${dueDate}T00:00:00.000Z` };
+      if (row.pending_completed_at) requestBody.completed = row.pending_completed_at;
+      const patched = await tasks.tasks.patch({
+        tasklist: '@default',
+        task: row.task_id,
+        requestBody
+      });
+      db.prepare(`UPDATE google_tasks SET due_date=?,pending_due_date=NULL,pending_completed_at=NULL,
+        remote_updated_at=?,updated_at=?
+        WHERE account_key=? AND task_id=? AND pending_due_date=?`)
+        .run(dueDate, toIso(patched.data?.updated, null), nowIso(),
+          account.account_key, row.task_id, dueDate);
+    } catch (error) {
+      if (Number(error.code || error.response?.status) === 404) {
+        db.prepare(`UPDATE google_tasks SET status='deleted',pending_due_date=NULL,
+          pending_completed_at=NULL,updated_at=? WHERE account_key=? AND task_id=?`)
+          .run(nowIso(), account.account_key, row.task_id);
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
 // Fetch a complete, date-bounded snapshot for the month being viewed.
 // This deliberately does not use updatedMin: a task that predates the last
 // incremental cursor (or is an assigned task) must still be discoverable.
@@ -1167,8 +1303,10 @@ async function syncGoogleTaskChanges(userId, account) {
   try {
     await syncGoogleManualTasks(userId, account);
   } catch (error) {
-    // A task-list failure should not block synchronization of Routine Tracker's
-    // own mapped tasks. Keep the external-task cursor unchanged so it retries.
+    // A quota failure must stop the rest of this sync cycle. The shared
+    // tasksApi wrapper records a cooldown; do not continue making API calls.
+    if (error?.isGoogleTasksQuotaCooldown || isGoogleTasksRateLimitError(error)) throw error;
+    // A non-quota task-list failure should not block mapped routine updates.
     console.warn(`Manual Google Tasks calendar sync failed for ${account.account_key}:`, error.message);
   }
 
@@ -1348,13 +1486,16 @@ async function syncRoutineTasks(userId, routineIds = null, options = {}) {
   try {
     const account = getCurrentGoogleAccount(userId);
     if (!account) return { skipped: true };
+    const quotaRetryAfter = getGoogleTasksQuotaCooldown(account.account_key);
+    if (quotaRetryAfter) return { skipped: true, reason: `Google Tasks quota cooldown until ${quotaRetryAfter}` };
+    const tasks = tasksApi(account.account_key);
+    await syncPendingGoogleTaskDateUpdates(userId, account, tasks);
     if (options.pullChanges !== false) await syncGoogleTaskChanges(userId, account);
     const allRoutines = listRoutines(userId);
     const selectedIds = Array.isArray(routineIds)
       ? new Set(routineIds.map((value) => typeof value === 'string' ? value : value?.id).filter(Boolean))
       : null;
     const routines = selectedIds ? allRoutines.filter((routine) => selectedIds.has(routine.id)) : allRoutines;
-    const tasks = tasksApi(account.account_key);
     let remoteTaskSnapshot = null;
     const getRemoteTaskSnapshot = async () => {
       if (!remoteTaskSnapshot) remoteTaskSnapshot = await listAllDefaultGoogleTasks(tasks);
@@ -2835,18 +2976,29 @@ app.patch('/api/completions/:id', async (req, res) => {
     const completedAt = toIso(req.body.completedAt, null);
     if (!completedAt) return res.status(400).json({ error: 'Choose a valid completion date.' });
 
-    // A completed Google Task is linked to this exact local completion by
-    // completion_id. Update its due date as well as its completed timestamp so
-    // the completed item moves to the same day in Google Tasks / Calendar.
-    // The Google call is made before changing SQLite, so a real sync failure
-    // does not leave the website and Google showing different dates.
+    // Save the activity date locally first. A Google Tasks quota outage must
+    // never prevent editing the user's own completion history. When a linked
+    // task exists, persist a retry marker so the same task can be patched later.
     const account = getCurrentGoogleAccount(req.userId);
-    let linkedTask = account
+    const linkedTask = account
       ? db.prepare('SELECT * FROM google_tasks WHERE account_key=? AND completion_id=?').get(account.account_key, completion.id)
       : null;
+    const dateOnly = routineDateOnly(completedAt);
+    const queuedAt = nowIso();
+    db.transaction(() => {
+      db.prepare('UPDATE completions SET completed_at=? WHERE id=? AND user_id=?')
+        .run(completedAt, completion.id, req.userId);
+      if (linkedTask) {
+        db.prepare(`UPDATE google_tasks SET due_date=?,pending_due_date=?,pending_completed_at=?,updated_at=?
+          WHERE account_key=? AND routine_id=? AND slot_key=?`)
+          .run(dateOnly, dateOnly, completedAt, queuedAt,
+            account.account_key, linkedTask.routine_id, linkedTask.slot_key);
+      }
+    })();
+
     let googleTaskUpdated = false;
+    let googleTaskSyncPending = Boolean(linkedTask);
     if (linkedTask) {
-      const dateOnly = routineDateOnly(completedAt);
       try {
         const patched = await tasksApi(account.account_key).tasks.patch({
           tasklist: '@default',
@@ -2856,23 +3008,28 @@ app.patch('/api/completions/:id', async (req, res) => {
             completed: completedAt
           }
         });
-        db.prepare('UPDATE google_tasks SET due_date=?,remote_updated_at=?,updated_at=? WHERE account_key=? AND routine_id=? AND slot_key=?')
-          .run(dateOnly, toIso(patched.data?.updated, null), nowIso(), account.account_key, linkedTask.routine_id, linkedTask.slot_key);
+        db.prepare(`UPDATE google_tasks SET due_date=?,pending_due_date=NULL,pending_completed_at=NULL,
+          remote_updated_at=?,updated_at=?
+          WHERE account_key=? AND routine_id=? AND slot_key=?`)
+          .run(dateOnly, toIso(patched.data?.updated, null), nowIso(),
+            account.account_key, linkedTask.routine_id, linkedTask.slot_key);
         googleTaskUpdated = true;
+        googleTaskSyncPending = false;
       } catch (error) {
         if (Number(error.code || error.response?.status) === 404) {
-          // A task removed directly in Google is no longer syncable; retain
-          // the local activity date without trying to recreate a completed task.
-          db.prepare("UPDATE google_tasks SET status='deleted',updated_at=? WHERE account_key=? AND routine_id=? AND slot_key=?")
+          // A task deleted directly in Google no longer has a remote date to edit.
+          db.prepare(`UPDATE google_tasks SET status='deleted',pending_due_date=NULL,
+            pending_completed_at=NULL,updated_at=?
+            WHERE account_key=? AND routine_id=? AND slot_key=?`)
             .run(nowIso(), account.account_key, linkedTask.routine_id, linkedTask.slot_key);
+          googleTaskSyncPending = false;
         } else {
-          console.warn('Could not update completed Google Task date:', error.message);
-          return res.status(502).json({ error: 'Google could not update the completed task date. Your activity date was not changed. Reconnect Google Tasks and try again.' });
+          // Quota, network and temporary Google errors are retried in the
+          // background. Keep the local edit and its durable remote-sync marker.
+          console.warn('Completed Google Task date saved locally; remote update queued:', error.message);
         }
       }
     }
-
-    db.prepare('UPDATE completions SET completed_at=? WHERE id=? AND user_id=?').run(completedAt, completion.id, req.userId);
     const routine = db.prepare('SELECT * FROM routines WHERE id=? AND user_id=?').get(completion.routine_id, req.userId);
     if (routine && routine.type === 'interval' && !routine.linked_to_routine_id) {
       const latest = db.prepare('SELECT completed_at FROM completions WHERE routine_id=? ORDER BY completed_at DESC LIMIT 1').get(routine.id);
@@ -2890,7 +3047,7 @@ app.patch('/api/completions/:id', async (req, res) => {
     if (routine) updateLinkedRoutineSchedules(req.userId, routine.id);
     queueDriveSync(req.userId);
     queueRoutineTaskPublish(req.userId, [completion.routine_id]);
-    res.json({ ok: true, googleTaskUpdated });
+    res.json({ ok: true, googleTaskUpdated, googleTaskSyncPending });
   } catch (error) { res.status(400).json({ error: error.message }); }
 });
 
