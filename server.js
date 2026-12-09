@@ -632,7 +632,7 @@ function tasksApi(accountKey) {
         return await original.apply(api.tasks, args);
       } catch (error) {
         const cooldown = recordGoogleTasksQuotaFailure(accountKey, error);
-        if (cooldown) error.googleTasksRetryAfter = cooldown;
+        if (cooldown && error && typeof error === 'object') error.googleTasksRetryAfter = cooldown;
         throw error;
       }
     };
@@ -1059,7 +1059,7 @@ async function syncPendingGoogleTaskDateUpdates(userId, account, tasks) {
     ORDER BY gt.updated_at ASC LIMIT 20`).all(account.account_key, userId);
   for (const row of pending) {
     const dueDate = String(row.pending_due_date || '');
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dueDate)) {
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(dueDate)) {
       db.prepare('UPDATE google_tasks SET pending_due_date=NULL,pending_completed_at=NULL WHERE account_key=? AND task_id=?')
         .run(account.account_key, row.task_id);
       continue;
