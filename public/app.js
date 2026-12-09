@@ -828,8 +828,10 @@ async function saveCalendarDayItemDate(eventId, rawDate) {
   const dateIso = dateInputToIso(rawDate);
   if (!item || !dateIso) return toast('Choose a valid date.', 'error');
   try {
+    let googleTaskSyncPending = false;
     if (item.kind === 'completion' && item.completionId) {
-      await api(`/api/completions/${encodeURIComponent(item.completionId)}`, { method: 'PATCH', body: JSON.stringify({ completedAt: dateIso }) });
+      const result = await api(`/api/completions/${encodeURIComponent(item.completionId)}`, { method: 'PATCH', body: JSON.stringify({ completedAt: dateIso }) });
+      googleTaskSyncPending = Boolean(result.googleTaskSyncPending);
     } else if (item.kind === 'due' && !item.linked) {
       await api(`/api/routines/${encodeURIComponent(item.routineId)}/reschedule`, { method: 'PATCH', body: JSON.stringify({ nextDueAt: dateIso }) });
     } else {
@@ -838,7 +840,9 @@ async function saveCalendarDayItemDate(eventId, rawDate) {
     await loadBootstrap();
     await loadCalendar();
     await loadHistory();
-    toast(item.kind === 'completion' ? 'Completion date updated.' : 'Task date updated.');
+    toast(googleTaskSyncPending
+      ? 'Completion date saved. The linked Google Task update is queued for retry.'
+      : item.kind === 'completion' ? 'Completion date updated.' : 'Task date updated.');
   } catch (error) { toast(error.message, 'error'); }
 }
 async function completeCalendarDayItem(eventId) {
@@ -1141,8 +1145,10 @@ async function saveCalendarEventDate() {
   const completedAt = dateInputToIso($('#calendarActionDate').value);
   if (!event || !completedAt) return toast('Enter a valid date as DD-MM-YYYY.', 'error');
   try {
+    let googleTaskSyncPending = false;
     if (event.kind === 'completion') {
-      await api(`/api/completions/${encodeURIComponent(event.completionId)}`, { method: 'PATCH', body: JSON.stringify({ completedAt }) });
+      const result = await api(`/api/completions/${encodeURIComponent(event.completionId)}`, { method: 'PATCH', body: JSON.stringify({ completedAt }) });
+      googleTaskSyncPending = Boolean(result.googleTaskSyncPending);
     } else if (event.kind === 'due') {
       await api(`/api/routines/${encodeURIComponent(event.routineId)}/reschedule`, { method: 'PATCH', body: JSON.stringify({ nextDueAt: completedAt }) });
     }
@@ -1150,7 +1156,9 @@ async function saveCalendarEventDate() {
     await loadBootstrap();
     await loadCalendar();
     if (state.activePage === 'history') await loadHistory();
-    toast(event.kind === 'completion' ? 'Completion date updated.' : 'Task date updated.');
+    toast(googleTaskSyncPending
+      ? 'Completion date saved. The linked Google Task update is queued for retry.'
+      : event.kind === 'completion' ? 'Completion date updated.' : 'Task date updated.');
   } catch (error) { toast(error.message, 'error'); }
 }
 async function completeCalendarEvent() {
