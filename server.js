@@ -26,14 +26,14 @@ const DRIVE_RESTORE_ON_STARTUP = String(process.env.DRIVE_RESTORE_ON_STARTUP || 
 const DRIVE_RESTORE_RETRY_BASE_MS = Math.max(30000, Number(process.env.DRIVE_RESTORE_RETRY_BASE_MS || 60000));
 const DRIVE_AUTO_SYNC_DELAY_MS = Math.max(15000, Number(process.env.DRIVE_AUTO_SYNC_DELAY_MS || 30000));
 const CALENDAR_SYNC_INTERVAL_MS = Number(process.env.CALENDAR_SYNC_INTERVAL_MS || 300000);
-const TASK_SYNC_INTERVAL_MS = Math.max(5 * 60 * 1000, Number(process.env.TASK_SYNC_INTERVAL_MS || 30 * 60 * 1000));
-const TASK_SYNC_BOOTSTRAP_COOLDOWN_MS = Math.max(5 * 60 * 1000, Number(process.env.TASK_SYNC_BOOTSTRAP_COOLDOWN_MS || 15 * 60 * 1000));
+const TASK_SYNC_INTERVAL_MS = Math.max(15 * 60 * 1000, Number(process.env.TASK_SYNC_INTERVAL_MS || 30 * 60 * 1000));
+const TASK_SYNC_BOOTSTRAP_COOLDOWN_MS = Math.max(15 * 60 * 1000, Number(process.env.TASK_SYNC_BOOTSTRAP_COOLDOWN_MS || 15 * 60 * 1000));
 // Calendar month snapshots are expensive: they scan every Google Task list.
 // A deliberate Refresh action can still bypass this cache.
-const TASK_MONTH_CACHE_MS = Math.max(5 * 60 * 1000, Number(process.env.TASK_MONTH_CACHE_MS || 12 * 60 * 60 * 1000));
-const MANUAL_TASK_SYNC_INTERVAL_MS = Math.max(60 * 60 * 1000, Number(process.env.MANUAL_TASK_SYNC_INTERVAL_MS || 6 * 60 * 60 * 1000));
+const TASK_MONTH_CACHE_MS = Math.max(6 * 60 * 60 * 1000, Number(process.env.TASK_MONTH_CACHE_MS || 12 * 60 * 60 * 1000));
+const MANUAL_TASK_SYNC_INTERVAL_MS = Math.max(6 * 60 * 60 * 1000, Number(process.env.MANUAL_TASK_SYNC_INTERVAL_MS || 6 * 60 * 60 * 1000));
 const ROUTINE_TASK_FULL_PUBLISH_COOLDOWN_MS = Math.max(60 * 1000, Number(process.env.ROUTINE_TASK_FULL_PUBLISH_COOLDOWN_MS || 15 * 60 * 1000));
-const TASK_FULL_RECONCILE_INTERVAL_MS = Math.max(60 * 60 * 1000, Number(process.env.TASK_FULL_RECONCILE_INTERVAL_MS || 12 * 60 * 60 * 1000));
+const TASK_FULL_RECONCILE_INTERVAL_MS = Math.max(6 * 60 * 60 * 1000, Number(process.env.TASK_FULL_RECONCILE_INTERVAL_MS || 12 * 60 * 60 * 1000));
 const DATABASE_BACKUP_INTERVAL_MS = Math.max(60000, Number(process.env.DATABASE_BACKUP_INTERVAL_MS || 300000));
 // Routine dates are date-based, while Google reports task completion timestamps
 // as UTC instants. Use the user's local calendar date when computing the next
