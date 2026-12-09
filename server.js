@@ -32,7 +32,7 @@ const TASK_SYNC_BOOTSTRAP_COOLDOWN_MS = Math.max(15 * 60 * 1000, Number(process.
 // A deliberate Refresh action can still bypass this cache.
 const TASK_MONTH_CACHE_MS = Math.max(6 * 60 * 60 * 1000, Number(process.env.TASK_MONTH_CACHE_MS || 12 * 60 * 60 * 1000));
 const MANUAL_TASK_SYNC_INTERVAL_MS = Math.max(6 * 60 * 60 * 1000, Number(process.env.MANUAL_TASK_SYNC_INTERVAL_MS || 6 * 60 * 60 * 1000));
-const ROUTINE_TASK_FULL_PUBLISH_COOLDOWN_MS = Math.max(60 * 1000, Number(process.env.ROUTINE_TASK_FULL_PUBLISH_COOLDOWN_MS || 15 * 60 * 1000));
+const ROUTINE_TASK_FULL_PUBLISH_COOLDOWN_MS = Math.max(15 * 60 * 1000, Number(process.env.ROUTINE_TASK_FULL_PUBLISH_COOLDOWN_MS || 15 * 60 * 1000));
 const TASK_FULL_RECONCILE_INTERVAL_MS = Math.max(6 * 60 * 60 * 1000, Number(process.env.TASK_FULL_RECONCILE_INTERVAL_MS || 12 * 60 * 60 * 1000));
 const DATABASE_BACKUP_INTERVAL_MS = Math.max(60000, Number(process.env.DATABASE_BACKUP_INTERVAL_MS || 300000));
 // Routine dates are date-based, while Google reports task completion timestamps
@@ -47,7 +47,7 @@ const ROUTINE_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-CA', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
 });
 const SESSION_MAX_AGE = 1000 * 60 * 60 * 24 * 365;
-const APP_VERSION = '1.9.2';
+const APP_VERSION = '1.9.3';
 
 if (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.includes('replace-with')) {
   throw new Error('Set SESSION_SECRET in your .env file before starting the app.');
