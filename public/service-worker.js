@@ -1,11 +1,11 @@
 'use strict';
 
-const CACHE_NAME = 'routine-tracker-shell-v8';
+const CACHE_NAME = 'routine-tracker-shell-v9';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/styles.css?v=20261204-public-legal-pages-v1',
-  '/app.js?v=20261204-google-task-sync-v1',
+  '/app.js?v=20261209-google-tasks-quota-fix-v1',
   '/favicon.svg',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
