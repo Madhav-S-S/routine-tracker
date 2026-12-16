@@ -1567,7 +1567,7 @@ async function syncRoutineTasks(userId, routineIds = null, options = {}) {
         }
       }
 
-      if (routine.type === 'frequency' && routine.periodStart) {
+      if (options.pullChanges !== false && routine.type === 'frequency' && routine.periodStart) {
         // Frequency tasks belong to the period encoded in their slot key.
         // When that period has ended, retire its unfinished Google Task so it
         // cannot remain overdue alongside the fresh task for the new period.
