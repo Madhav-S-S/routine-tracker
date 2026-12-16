@@ -1567,6 +1567,35 @@ async function syncRoutineTasks(userId, routineIds = null, options = {}) {
         }
       }
 
+      if (routine.type === 'frequency' && routine.periodStart) {
+        // Frequency tasks belong to the period encoded in their slot key.
+        // When that period has ended, retire its unfinished Google Task so it
+        // cannot remain overdue alongside the fresh task for the new period.
+        // Completed tasks are history and must stay visible in Google Tasks.
+        const currentPeriodStart = Date.parse(routine.periodStart);
+        const keepSlotKeys = new Set(desiredSlots.map((slot) => slot.slotKey).filter(Boolean));
+        const staleFrequencyTasks = db.prepare(`SELECT * FROM google_tasks
+          WHERE account_key=? AND routine_id=? AND status<>'deleted'`)
+          .all(account.account_key, routine.id);
+
+        for (const staleTask of staleFrequencyTasks) {
+          if (keepSlotKeys.has(staleTask.slot_key) || staleTask.status === 'completed') continue;
+          const stalePeriodStart = frequencyPeriodStartFromTaskSlot(staleTask.slot_key);
+          if (!stalePeriodStart || Date.parse(stalePeriodStart) >= currentPeriodStart) continue;
+
+          try {
+            await deleteGoogleTask(account.account_key, staleTask.task_id);
+            db.prepare("UPDATE google_tasks SET status='deleted',completion_id=NULL,remote_updated_at=NULL,updated_at=? WHERE account_key=? AND routine_id=? AND slot_key=?")
+              .run(nowIso(), account.account_key, routine.id, staleTask.slot_key);
+            db.prepare('DELETE FROM google_external_tasks WHERE account_key=? AND task_id=?')
+              .run(account.account_key, staleTask.task_id);
+            mappingsChanged = true;
+          } catch (error) {
+            console.warn(`Could not remove an expired frequency task for routine "${routine.title}":`, error.message);
+          }
+        }
+      }
+
       for (const desired of desiredSlots) {
         const dueDate = desired.dueDate;
         const slotKey = desired.slotKey;
